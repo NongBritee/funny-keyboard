@@ -1,114 +1,83 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useAnimations, useGLTF } from "@react-three/drei";
-import { Box3, Group, Mesh, Material, Vector3 } from "three";
-import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { animalUrl, HAPPY_CLIPS, type Animal } from "@/lib/animals";
-import { randomItem } from "@/lib/palette";
-import { Burst } from "./Effects";
+import type { Group } from "three";
+import { Animal, setOpacity } from "./Animal";
+import { Burst, Hearts } from "./Effects";
+import { HAPPY_CLIPS, type Animal as AnimalName } from "@/lib/animals";
 
 export type PopData = {
   id: number;
   position: [number, number, number];
-  animal: Animal;
+  animal: AnimalName;
   /** Small random turn (radians) so they do not all look identical. */
   turn: number;
-  /** Random seed for the sparkle burst. */
+  /** Random seed for the sparkle burst and little choices (spin, clip). */
   seed: number;
   bornAt: number;
 };
 
-export const POP_LIFETIME = 3.6; // seconds
-const TARGET_HEIGHT = 1.5;
-const FLOAT_START = 2.4; // seconds: when the animal starts drifting away
+export const POP_LIFETIME = 3.8; // seconds
+const FLOAT_START = 2.6; // seconds: when the animal starts drifting away
+
+/** Smooth ease-out-back: overshoots a little, then settles at 1. */
+const easeOutBack = (p: number) => 1 + 2.4 * Math.pow(p - 1, 3) + 1.4 * Math.pow(p - 1, 2);
 
 /**
- * One animal per hit: it pops in with a squash-and-stretch bounce,
- * dances, then floats up and fades away.
+ * One animal per hit: it pops in like jelly, does happy hops (sometimes a
+ * little spin), dances, then floats up and fades away.
  */
 export function Pop({ data }: { data: PopData }) {
-  const { scene, animations } = useGLTF(animalUrl(data.animal));
   const outer = useRef<Group>(null);
-  const inner = useRef<Group>(null);
-
-  // Own copy of the model + materials so each animal can fade on its own.
-  const { model, baseScale } = useMemo(() => {
-    const model = cloneSkinned(scene) as Group;
-    model.traverse((o) => {
-      const mesh = o as Mesh;
-      if (!mesh.isMesh) return;
-      const m = (mesh.material as Material).clone();
-      m.transparent = true;
-      mesh.material = m;
-      mesh.castShadow = true;
-    });
-    // Normalize size and sit the model on its local origin.
-    const box = new Box3().setFromObject(model);
-    const size = box.getSize(new Vector3());
-    const center = box.getCenter(new Vector3());
-    model.position.set(-center.x, -box.min.y, -center.z);
-    return { model, baseScale: TARGET_HEIGHT / Math.max(size.y, 0.001) };
-  }, [scene]);
-
-  // Free the per-animal material copies when the animal leaves.
-  useEffect(
-    () => () =>
-      model.traverse((o) => {
-        const mesh = o as Mesh;
-        if (mesh.isMesh) (mesh.material as Material).dispose();
-      }),
-    [model],
-  );
-
-  const { actions } = useAnimations(animations, inner);
-  useEffect(() => {
-    const available = HAPPY_CLIPS.filter((c) => actions[c]);
-    const action = available.length ? actions[randomItem(available)] : undefined;
-    action?.reset().fadeIn(0.2).play();
-    return () => {
-      action?.fadeOut(0.2);
-    };
-  }, [actions]);
+  const body = useRef<Group>(null);
+  const spins = data.seed > 0.55; // about 45% do a little twirl
+  const clip = HAPPY_CLIPS[Math.floor(data.seed * 997) % HAPPY_CLIPS.length];
 
   useFrame(() => {
     const g = outer.current;
-    if (!g) return;
+    const b = body.current;
+    if (!g || !b) return;
     const age = (performance.now() - data.bornAt) / 1000;
 
-    // Pop-in: grow with overshoot (ease-out-back).
-    const p = Math.min(age / 0.45, 1);
-    const grow = 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2);
+    // Pop-in.
+    const grow = easeOutBack(Math.min(age / 0.5, 1));
 
-    // Squash & stretch on each bounce, decaying over time.
-    const wobble = Math.sin(age * 9) * Math.exp(-age * 2.2) * 0.22;
-    const sy = 1 + wobble;
-    const sxz = 1 - wobble * 0.6;
-    const s = baseScale * Math.max(grow, 0.001);
-    g.scale.set(s * sxz, s * sy, s * sxz);
+    // Happy hops: three bounces getting smaller.
+    const hopT = age * 4.2;
+    const hop = Math.abs(Math.sin(hopT)) * Math.exp(-age * 1.3) * 0.75;
 
-    // Hop, then drift up and fade.
-    const hop = Math.abs(Math.sin(age * 6)) * Math.exp(-age * 1.8) * 0.8;
+    // Jelly squash & stretch: squash on landing, stretch in the air.
+    const landing = Math.pow(Math.max(Math.cos(hopT), 0), 6) * Math.exp(-age * 1.3);
+    const airborne = Math.abs(Math.sin(hopT)) * Math.exp(-age * 1.3);
+    const jiggle = Math.sin(age * 16) * Math.exp(-age * 3) * 0.12;
+    const sy = 1 - landing * 0.28 + airborne * 0.12 + jiggle;
+    const sxz = 1 + landing * 0.22 - airborne * 0.06 - jiggle * 0.6;
+    const s = Math.max(grow, 0.001);
+    b.scale.set(s * sxz, s * sy, s * sxz);
+
+    // Float up and fade at the end.
     const float = Math.max(age - FLOAT_START, 0);
-    g.position.y = data.position[1] + hop + float * float * 1.6;
-    g.rotation.y = data.turn + Math.sin(age * 2) * 0.15;
+    g.position.y = data.position[1] + hop + float * float * 1.5;
+
+    // Face the child, wiggle gently, optional one-time twirl during pop-in.
+    const twirl = spins ? Math.PI * 2 * easeOutBack(Math.min(Math.max((age - 0.15) / 0.8, 0), 1)) : 0;
+    g.rotation.y = data.turn + twirl + Math.sin(age * 2.2) * 0.14;
+    g.rotation.z = Math.sin(age * 3.1) * 0.06 * Math.exp(-age * 0.5);
 
     const fade = float > 0 ? Math.max(1 - float / (POP_LIFETIME - FLOAT_START), 0) : 1;
-    g.traverse((o) => {
-      const mesh = o as Mesh;
-      if (mesh.isMesh) (mesh.material as Material).opacity = fade;
-    });
+    setOpacity(g, fade);
   });
 
   return (
     <>
       <group ref={outer} position={data.position}>
-        <group ref={inner}>
-          <primitive object={model} />
+        <group ref={body} scale={0.001}>
+          <Animal animal={data.animal} clip={clip} />
         </group>
       </group>
       <Burst position={data.position} seed={data.seed} bornAt={data.bornAt} />
+      <Hearts position={data.position} seed={data.seed} bornAt={data.bornAt} />
     </>
   );
 }

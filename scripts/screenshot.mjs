@@ -10,8 +10,14 @@ const url = process.env.APP_URL ?? "http://localhost:3000";
 const keys = "asdfghjklqwertyuiopzxcvbnm1234567890".split("");
 const dir = "docs/screenshots";
 
+// Use the real GPU when we can (software WebGL is too slow for the animations);
+// set SHOT_GL=swiftshader to force software rendering (e.g. on CI).
+const gl =
+  process.env.SHOT_GL === "swiftshader" || process.platform !== "win32"
+    ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+    : ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"];
 const browser = await chromium.launch({
-  args: ["--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  args: ["--autoplay-policy=no-user-gesture-required", ...gl],
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];

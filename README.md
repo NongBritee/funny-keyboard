@@ -54,8 +54,11 @@ For the tightest lock on a Windows PC, use Chrome/Edge, or a kiosk-style browser
 
 - `components/KidKeyboard.tsx`: start screen ↔ play mode, fullscreen, parent exit
 - `components/Stage.tsx`: the three.js canvas; one animal per hit (max 12 on screen)
-- `components/Pop.tsx`: one animal: squash-and-stretch pop-in, dance clip, float + fade
-- `components/Effects.tsx`: model preloading, sparkle bursts, slow pastel background drift
+- `components/Pop.tsx`: one hit: jelly pop-in, happy hops (sometimes a twirl), dance clip, float + fade
+- `components/Animal.tsx`: a Cube Pets model made cuter: pastel glow, blush cheeks, sparkly eyes
+- `lib/face.ts`: finds each model's eyes (ray grid + texture colors) to place blush and eye sparkles
+- `/gallery` page (`components/Gallery.tsx`): all animals side by side, for checking how they look
+- `components/Effects.tsx`: preloading + shader warm-up, star bursts, floating hearts, background drift
 - `lib/input.ts`: key / multi-touch input and baby-proofing of browser gestures
 - `lib/sound.ts`: Tone.js piano sampler, random pentatonic notes, limiter + rate cap
 - `lib/fullscreen.ts`, `lib/useHold.ts`: fullscreen + keyboard lock, press-and-hold helper
