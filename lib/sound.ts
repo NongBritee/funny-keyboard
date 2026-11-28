@@ -24,39 +24,51 @@ const MAX_VOICES = 6;
 const NOTE_WINDOW_MS = 1500;
 
 let sampler: Sampler | null = null;
-let loading: Promise<void> | null = null;
+let loadPromise: Promise<void> | null = null;
 const recent: number[] = [];
 
-/** Build the audio chain once. Must be called from a user gesture. */
-async function init() {
-  const Tone = await import("tone");
-  await Tone.start();
-  const limiter = new Tone.Limiter(-6).toDestination();
-  const volume = new Tone.Volume(-8).connect(limiter);
-  await new Promise<void>((resolve) => {
-    sampler = new Tone.Sampler({
-      urls: SAMPLE_URLS,
-      baseUrl: "/sounds/piano/",
-      release: 0.8,
-      onload: () => resolve(),
-    }).connect(volume);
-  });
+/**
+ * Download and decode the piano samples. Safe to call before any user
+ * gesture (the audio context just stays suspended until startAudio()).
+ * Resolves even if loading fails, so the app still works silently.
+ */
+export function loadSound(): Promise<void> {
+  if (!loadPromise) {
+    loadPromise = (async () => {
+      const Tone = await import("tone");
+      const limiter = new Tone.Limiter(-6).toDestination();
+      const volume = new Tone.Volume(-8).connect(limiter);
+      await new Promise<void>((resolve, reject) => {
+        sampler = new Tone.Sampler({
+          urls: SAMPLE_URLS,
+          baseUrl: "/sounds/piano/",
+          release: 0.8,
+          onload: () => resolve(),
+          onerror: reject,
+        }).connect(volume);
+      });
+    })().catch((err) => {
+      console.warn("Piano samples failed to load", err);
+    });
+  }
+  return loadPromise;
 }
 
-/** Start audio (first call) and play one random pentatonic note. Returns the note. */
+/** Unlock audio. Must be called from a user gesture (tap / key / click). */
+export async function startAudio() {
+  const Tone = await import("tone");
+  await Tone.start();
+}
+
+/** Play one random pentatonic note (if audio is ready). Returns the note. */
 export function playRandomNote(): string {
   const note = randomItem(NOTES);
-  if (!loading) loading = init().catch((err) => {
-    console.warn("Audio failed to start", err);
-    loading = null;
-  });
-
   const now = performance.now();
   while (recent.length && now - recent[0] > NOTE_WINDOW_MS) recent.shift();
   if (recent.length >= MAX_VOICES) return note;
-  recent.push(now);
 
-  if (sampler?.loaded) {
+  if (sampler?.loaded && sampler.context.state === "running") {
+    recent.push(now);
     const velocity = 0.45 + Math.random() * 0.25;
     sampler.triggerAttackRelease(note, 1.2, undefined, velocity);
   }

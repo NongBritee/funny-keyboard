@@ -7,6 +7,7 @@ import { Box3, Group, Mesh, Material, Vector3 } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { animalUrl, HAPPY_CLIPS, type Animal } from "@/lib/animals";
 import { randomItem } from "@/lib/palette";
+import { Burst } from "./Effects";
 
 export type PopData = {
   id: number;
@@ -14,6 +15,8 @@ export type PopData = {
   animal: Animal;
   /** Small random turn (radians) so they do not all look identical. */
   turn: number;
+  /** Random seed for the sparkle burst. */
+  seed: number;
   bornAt: number;
 };
 
@@ -48,6 +51,16 @@ export function Pop({ data }: { data: PopData }) {
     model.position.set(-center.x, -box.min.y, -center.z);
     return { model, baseScale: TARGET_HEIGHT / Math.max(size.y, 0.001) };
   }, [scene]);
+
+  // Free the per-animal material copies when the animal leaves.
+  useEffect(
+    () => () =>
+      model.traverse((o) => {
+        const mesh = o as Mesh;
+        if (mesh.isMesh) (mesh.material as Material).dispose();
+      }),
+    [model],
+  );
 
   const { actions } = useAnimations(animations, inner);
   useEffect(() => {
@@ -89,10 +102,13 @@ export function Pop({ data }: { data: PopData }) {
   });
 
   return (
-    <group ref={outer} position={data.position}>
-      <group ref={inner}>
-        <primitive object={model} />
+    <>
+      <group ref={outer} position={data.position}>
+        <group ref={inner}>
+          <primitive object={model} />
+        </group>
       </group>
-    </group>
+      <Burst position={data.position} seed={data.seed} bornAt={data.bornAt} />
+    </>
   );
 }
