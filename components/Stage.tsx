@@ -1,25 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
 import { Pop, POP_LIFETIME, type PopData } from "./Pop";
 import { useKidInput, type KidHit } from "@/lib/input";
-import { BACKGROUND, POP_COLORS, randomItem } from "@/lib/palette";
+import { BACKGROUND, randomItem } from "@/lib/palette";
+import { ANIMALS, preloadAnimals } from "@/lib/animals";
+import { playRandomNote } from "@/lib/sound";
 
-const MAX_POPS = 40;
+const MAX_POPS = 12;
+const CAMERA_Z = 10;
+const FOV = 50;
 
-/** Half-size of the area roughly visible to the camera at z = 0. */
-const AREA = { x: 6, y: 3 };
+preloadAnimals();
+
+/** Half-size of the area the camera sees at z = 0, with a margin. */
+function visibleArea() {
+  const halfH = CAMERA_Z * Math.tan(((FOV / 2) * Math.PI) / 180);
+  const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+  return { x: halfH * aspect * 0.8, y: halfH * 0.7 };
+}
 
 function positionFor(hit: KidHit): [number, number, number] {
+  const area = visibleArea();
   if (hit.screen) {
-    // Place taps roughly under the finger.
-    return [(hit.screen.x - 0.5) * AREA.x * 2, (0.5 - hit.screen.y) * AREA.y * 2, 0];
+    // Place taps roughly under the finger (feet slightly below it).
+    return [(hit.screen.x - 0.5) * area.x * 2 / 0.8, (0.5 - hit.screen.y) * area.y * 2 / 0.7 - 0.7, 0];
   }
   return [
-    (Math.random() - 0.5) * AREA.x * 2,
-    (Math.random() - 0.5) * AREA.y * 2,
+    (Math.random() - 0.5) * area.x * 2,
+    (Math.random() - 0.5) * area.y * 2 - 0.5,
     (Math.random() - 0.5) * 2,
   ];
 }
@@ -29,19 +40,20 @@ export default function Stage() {
   const nextId = useRef(0);
 
   const onHit = useCallback((hit: KidHit) => {
+    playRandomNote();
     const pop: PopData = {
       id: nextId.current++,
       position: positionFor(hit),
-      color: randomItem(POP_COLORS),
+      animal: randomItem(ANIMALS),
+      turn: (Math.random() - 0.5) * 0.6,
       bornAt: performance.now(),
     };
     setPops((prev) => [...prev.slice(-(MAX_POPS - 1)), pop]);
-    // Hook point: play a random note here (Tone.js) in the next step.
   }, []);
 
   useKidInput(onHit);
 
-  // Drop pops once their animation is finished.
+  // Drop animals once they have floated away.
   useEffect(() => {
     const timer = setInterval(() => {
       const now = performance.now();
@@ -54,14 +66,16 @@ export default function Stage() {
   }, []);
 
   return (
-    <Canvas shadows camera={{ position: [0, 0, 10], fov: 50 }} dpr={[1, 2]}>
+    <Canvas shadows camera={{ position: [0, 0, CAMERA_Z], fov: FOV }} dpr={[1, 2]}>
       <color attach="background" args={[BACKGROUND]} />
-      <hemisphereLight args={["#ffffff", "#ffe5ec", 1.2]} />
-      <directionalLight position={[4, 8, 6]} intensity={1.4} castShadow />
+      <hemisphereLight args={["#ffffff", "#ffe5ec", 1.6]} />
+      <directionalLight position={[4, 8, 8]} intensity={1.6} castShadow />
       {pops.map((p) => (
-        <Pop key={p.id} data={p} />
+        <Suspense key={p.id} fallback={null}>
+          <Pop data={p} />
+        </Suspense>
       ))}
-      <ContactShadows position={[0, -AREA.y - 0.6, 0]} opacity={0.25} scale={20} blur={2.5} far={8} />
+      <ContactShadows position={[0, -4, 0]} opacity={0.2} scale={24} blur={2.5} far={8} />
     </Canvas>
   );
 }
