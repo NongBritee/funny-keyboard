@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useAnimations, useGLTF } from "@react-three/drei";
 import {
+  AnimationClip,
+  AnimationUtils,
   CircleGeometry,
   Color,
   Group,
@@ -10,15 +12,17 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  SkinnedMesh,
   SphereGeometry,
   Box3,
   Vector3,
 } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { animalUrl, type Animal as AnimalName } from "@/lib/animals";
+import { animalUrl, DINO_CLIPS, DINO_FPS, isDino, type Animal as AnimalName } from "@/lib/animals";
 import { analyzeFace } from "@/lib/face";
 
 export const ANIMAL_HEIGHT = 1.5;
+const DINO_TURN = 0.5; // radians
 
 // Shared geometries for the decorations (never disposed; tiny).
 const CIRCLE = new CircleGeometry(1, 24);
@@ -46,17 +50,39 @@ type Props = {
   clip?: string;
 };
 
+/** Dinos ship one long track: cut it into the friendly named clips. */
+const dinoClipCache = new WeakMap<AnimationClip[], AnimationClip[]>();
+function dinoClips(animations: AnimationClip[]) {
+  const hit = dinoClipCache.get(animations);
+  if (hit) return hit;
+  const track = animations.find((a) => a.name === "dino") ?? animations[0];
+  const clips = track
+    ? Object.entries(DINO_CLIPS).map(([name, [start, end]]) =>
+        AnimationUtils.subclip(track, name, start, end, DINO_FPS),
+      )
+    : [];
+  dinoClipCache.set(animations, clips);
+  return clips;
+}
+
+/** Map the pets' happy clip names onto what a dino can do. */
+const DINO_CLIP_FOR: Record<string, string> = { dance: "walk", "gesture-positive": "walk" };
+
 /**
  * A Cube Pets animal made extra cute: softer pastel colors, sparkly eyes
  * and pink blush cheeks. Normalized to ANIMAL_HEIGHT, feet on y = 0,
  * facing +Z (the camera). Materials are per-instance so they can fade.
  */
 export function Animal({ animal, clip = "idle" }: Props) {
-  const { scene, animations } = useGLTF(animalUrl(animal));
+  const { scene, animations: rawAnimations } = useGLTF(animalUrl(animal));
   const root = useRef<Group>(null);
+  const dino = isDino(animal);
+  const animations = useMemo(() => (dino ? dinoClips(rawAnimations) : rawAnimations), [dino, rawAnimations]);
+  const clipName = dino ? (DINO_CLIP_FOR[clip] ?? "idle") : clip;
 
   const { model, scale } = useMemo(() => {
-    const decorations = analyzeFace(scene);
+    // Dinos already have big shiny cartoon eyes: no extra sparkles needed.
+    const decorations = dino ? [] : analyzeFace(scene);
     const model = cloneSkinned(scene) as Group;
 
     model.traverse((o) => {
@@ -95,12 +121,21 @@ export function Animal({ animal, clip = "idle" }: Props) {
       }
     }
 
+    // Skinned meshes (the dinos) measure their posed vertices: make sure the
+    // bones are posed first, and do not trust a box cached from elsewhere.
+    model.updateMatrixWorld(true);
+    model.traverse((o) => {
+      const skinned = o as SkinnedMesh;
+      if (!skinned.isSkinnedMesh) return;
+      skinned.computeBoundingBox();
+      skinned.computeBoundingSphere();
+    });
     const box = new Box3().setFromObject(model);
     const size = box.getSize(new Vector3());
     const center = box.getCenter(new Vector3());
     model.position.set(-center.x, -box.min.y, -center.z);
     return { model, scale: ANIMAL_HEIGHT / Math.max(size.y, 0.001) };
-  }, [scene]);
+  }, [scene, dino]);
 
   // Free per-instance materials when the animal leaves.
   useEffect(
@@ -114,15 +149,16 @@ export function Animal({ animal, clip = "idle" }: Props) {
 
   const { actions } = useAnimations(animations, root);
   useEffect(() => {
-    const action = actions[clip] ?? actions.idle;
+    const action = actions[clipName] ?? actions.idle;
     action?.reset().fadeIn(0.2).play();
     return () => {
       action?.fadeOut(0.2);
     };
-  }, [actions, clip]);
+  }, [actions, clipName]);
 
   return (
-    <group ref={root} scale={scale}>
+    // Dinos are long: a gentle three-quarter turn shows both the face and the body.
+    <group ref={root} scale={scale} rotation={[0, dino ? DINO_TURN : 0, 0]}>
       <primitive object={model} />
     </group>
   );

@@ -12,7 +12,7 @@ import {
   Shape,
   Vector3,
 } from "three";
-import { ANIMALS, animalUrl } from "@/lib/animals";
+import { ANIMALS, animalUrl, isDino } from "@/lib/animals";
 import { POP_COLORS } from "@/lib/palette";
 import { analyzeFace } from "@/lib/face";
 import { Animal } from "./Animal";
@@ -25,7 +25,7 @@ export function Warmup({ onReady }: { onReady: () => void }) {
   const gltfs = useGLTF(ANIMALS.map(animalUrl));
   const [compiled, setCompiled] = useState(false);
   // analyzeFace caches per model, so this is cheap after the first time.
-  const analyzed = useMemo(() => gltfs.every((g) => analyzeFace(g.scene)), [gltfs]);
+  const analyzed = useMemo(() => gltfs.every((g, i) => isDino(ANIMALS[i]) || analyzeFace(g.scene)), [gltfs]);
   const done = useCallback(() => {
     setCompiled(true);
     onReady();
